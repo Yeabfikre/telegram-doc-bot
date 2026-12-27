@@ -4,7 +4,7 @@ from celery import Celery
 
 from docbot.config import settings
 
-app = Celery("docbot", broker=settings().redis_url)
+app = Celery("docbot", broker=settings().celery_broker_url or settings().redis_url)
 app.conf.update(
     task_serializer="json",
     accept_content=["json"],

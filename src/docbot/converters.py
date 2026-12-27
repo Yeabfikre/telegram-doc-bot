@@ -452,7 +452,7 @@ def convert(
         )
         target = directory / f"{source.stem}-converted.{suffix}"
         if action == "pdf":
-            to_pdf(source, target, config)
+            target = to_pdf(source, target, config)
         elif ext == "pdf":
             target = pdf_convert(source, target, action, options, config.max_pdf_pages)
         elif ext in IMAGES:

@@ -93,3 +93,16 @@ async def test_album_gets_one_ordered_selection(state, telegram, monkeypatch):
     show.assert_awaited_once()
     assert [source.message_id for source in show.call_args.args[1]] == [10, 11, 12]
     assert not await state.exists(key)
+
+
+async def test_start_and_help_send_instructions_with_quick_actions(state, telegram):
+    await handlers.welcome(message(telegram, text="/start"))
+    response = telegram.session.call_args.args[1]
+    assert "1. Send or forward" in response.text
+    assert response.reply_markup
+    callbacks = [
+        button.callback_data for row in response.reply_markup.inline_keyboard for button in row
+    ]
+    assert {"ui:formats", "ui:help", "ui:merge"} == set(callbacks)
+    await handlers.instructions(message(telegram, text="/help"))
+    assert "/merge" in telegram.session.call_args.args[1].text

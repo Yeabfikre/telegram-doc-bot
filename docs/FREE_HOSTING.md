@@ -49,6 +49,8 @@ The bot process only imports the lightweight queue publisher. Workers defer thei
 Telegram and conversion imports until a job arrives, keeping startup CPU available
 for the webhook. All conversion work stays in the worker. Local Redis
 and the webhook live in the same container; only the webhook HTTP port is public.
+Redis listens only on a local Unix socket, so the HTTP server is the only TCP
+listener and Render's port detection cannot confuse Redis with the web server.
 Working files are removed after each job; old marked workspaces are swept before
 subsequent jobs, without a separate scheduler process.
 

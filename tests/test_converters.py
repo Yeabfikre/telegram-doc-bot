@@ -145,3 +145,12 @@ def test_free_profile_merge_limit_is_enforced(pdf, tmp_path, config):
     free = config.model_copy(update={"max_merge_files": 1})
     with pytest.raises(ValueError, match="at most 1 files"):
         convert([pdf, pdf], "merge", {}, tmp_path, free)
+
+
+def test_existing_pdf_batch_can_return_separate_pdfs(pdf, tmp_path, config):
+    output = convert([pdf, pdf], "pdf", {}, tmp_path, config)
+    with zipfile.ZipFile(output) as archive:
+        assert len(archive.namelist()) == 2
+        for name in archive.namelist():
+            with pymupdf.open(stream=archive.read(name), filetype="pdf") as document:
+                assert len(document) == 2

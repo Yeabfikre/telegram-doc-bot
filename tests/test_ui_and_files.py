@@ -47,3 +47,13 @@ def test_empty_and_corrupt_pdf_rejected(tmp_path):
     path.write_bytes(b"not a pdf")
     with pytest.raises(pymupdf.FileDataError):
         verify(path)
+
+
+def test_forwarded_office_batch_offers_separate_pdfs_and_merge():
+    menu = keyboard("1234abcd", ["chapter-one.pptx", "chapter-two.pptx"])
+    buttons = [button for row in menu.inline_keyboard for button in row]
+    assert any(
+        button.text == "Separate PDFs" and button.callback_data.endswith(":pdf")
+        for button in buttons
+    )
+    assert any(button.callback_data.endswith(":merge") for button in buttons)

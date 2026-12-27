@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     local_bot_api_url: str = "http://telegram-bot-api:8081"
     telegram_local_files_dir: Path = Path("/var/lib/telegram-bot-api")
     redis_url: str = "redis://localhost:6379/0"
+    celery_broker_url: str = ""
     gotenberg_url: str = "http://localhost:3000"
     max_file_size_mb: int = 2000
     max_concurrent_jobs_per_user: int = 2

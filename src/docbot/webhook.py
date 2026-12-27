@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import logging
 from urllib.parse import urlsplit
 
 from aiogram import Bot, Dispatcher
@@ -12,6 +13,7 @@ from redis.asyncio import Redis
 from docbot.config import Settings
 
 WEBHOOK_PATH = "/telegram/webhook"
+logger = logging.getLogger(__name__)
 
 
 def webhook_url(base: str) -> str:
@@ -39,7 +41,20 @@ def header_secret(config: Settings) -> str:
 
 def create_app(bot: Bot, dispatcher: Dispatcher, redis: Redis, config: Settings) -> web.Application:
     secret = header_secret(config)
-    app = web.Application(client_max_size=1024 * 1024)
+
+    @web.middleware
+    async def request_status(request, handler):
+        try:
+            response = await handler(request)
+        except web.HTTPException as exc:
+            if request.path == WEBHOOK_PATH:
+                logger.info("Webhook request returned HTTP %s", exc.status)
+            raise
+        if request.path == WEBHOOK_PATH:
+            logger.info("Webhook request returned HTTP %s", response.status)
+        return response
+
+    app = web.Application(client_max_size=1024 * 1024, middlewares=[request_status])
 
     async def health(request: web.Request) -> web.Response:
         try:

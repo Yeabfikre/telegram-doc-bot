@@ -24,16 +24,22 @@ LABELS = {
 def keyboard(key: str, names: list[str], page: int = 0) -> InlineKeyboardMarkup:
     if len(names) > 1:
         choices = (
-            ["merge", "jpg", "png", "webp"]
+            ["pdf", "merge", "jpg", "png", "webp"]
             if all(extension(name) in IMAGES for name in names)
-            else ["merge"]
+            else ["pdf", "merge"]
         )
     else:
         choices = actions(names[0])
     visible = choices[page * 8 : (page + 1) * 8]
     buttons = [
         InlineKeyboardButton(
-            text="Merge to PDF" if action == "merge" else LABELS.get(action, action.upper()),
+            text=(
+                "Merge to PDF"
+                if action == "merge"
+                else "Separate PDFs"
+                if action == "pdf" and len(names) > 1
+                else LABELS.get(action, action.upper())
+            ),
             callback_data=f"cv:{key}:{action}",
         )
         for action in visible

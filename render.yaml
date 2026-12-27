@@ -18,7 +18,9 @@ services:
       - key: PORT
         value: '10000'
       - key: REDIS_URL
-        value: redis://127.0.0.1:6379/0
+        value: unix:///tmp/docbot-redis.sock?db=0
+      - key: CELERY_BROKER_URL
+        value: redis+socket:///tmp/docbot-redis.sock?virtual_host=0
       - key: USE_LOCAL_BOT_API
         value: 'false'
       - key: PDF_RENDER_ENGINE

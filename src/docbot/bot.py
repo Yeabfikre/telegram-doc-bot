@@ -23,6 +23,7 @@ from docbot.files import safe_name
 from docbot.formats import IMAGES, actions, extension
 from docbot.keyboards import keyboard
 from docbot.models import Job, Selection, Source
+from docbot.presentation import SHORT_DESCRIPTION, description, help_text, welcome_text
 from docbot.queue import conversion
 from docbot.store import Store
 from docbot.transport import make_bot
@@ -48,20 +49,29 @@ def permitted(message: Message) -> bool:
     )
 
 
-@router.message(Command("start", "help"))
+def quick_actions() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="📋 Formats", callback_data="ui:formats"),
+                InlineKeyboardButton(text="📘 Instructions", callback_data="ui:help"),
+            ],
+            [InlineKeyboardButton(text="📎 Merge files", callback_data="ui:merge")],
+        ]
+    )
+
+
+@router.message(Command("start"))
 async def welcome(message: Message) -> None:
     if not permitted(message):
         return
-    await message.answer(
-        "Your documents, converted.\n\n"
-        "Send or forward a document, then choose a format. Send photos as files for "
-        "original quality. Photo albums can become one PDF.\n\n"
-        f"Up to {min(config.max_file_size_mb, 2000 if config.use_local_bot_api else 20)} MB "
-        f"per file · PDFs up to {config.max_pdf_pages} pages.\n\n"
-        "/merge — combine documents\n/formats — supported formats\n/cancel — exit merge mode\n\n"
-        "Files are processed on this bot’s server. Temporary working copies are deleted "
-        "after each job; Telegram retains messages and files under its own policies."
-    )
+    await message.answer(welcome_text(config), reply_markup=quick_actions())
+
+
+@router.message(Command("help"))
+async def instructions(message: Message) -> None:
+    if permitted(message):
+        await message.answer(help_text(config), reply_markup=quick_actions())
 
 
 @router.message(Command("formats"))
@@ -274,6 +284,17 @@ async def callback(query: CallbackQuery) -> None:
     if not query.message or not config.permits(query.from_user.id):
         await query.answer("Unavailable")
         return
+    if query.data in {"ui:help", "ui:formats", "ui:merge"}:
+        await query.answer()
+        message = query.message.model_copy(update={"from_user": query.from_user})
+        if query.data == "ui:help":
+            await instructions(message)
+        elif query.data == "ui:formats":
+            await formats(message)
+        elif permitted(message):
+            await redis.set(f"merge-mode:{query.from_user.id}", "1", ex=1800)
+            await message.answer("Send files in order, then tap Merge. Use /cancel to exit.")
+        return
     parts = (query.data or "").split(":")
     if len(parts) != 3:
         await query.answer("Invalid action")
@@ -325,7 +346,7 @@ async def callback(query: CallbackQuery) -> None:
             action not in actions(source.name)
             and not (
                 len(selection.sources) > 1
-                and extension(source.name) in IMAGES
+                and extension(source.name) in IMAGES | {"pdf"}
                 and action == extension(source.name)
             )
             for source in selection.sources
@@ -408,6 +429,8 @@ async def main() -> None:
     dispatcher.include_router(router)
     try:
         await redis.ping()
+        await bot.set_my_description(description(config))
+        await bot.set_my_short_description(SHORT_DESCRIPTION)
         await bot.set_my_commands(
             [
                 {"command": "start", "description": "Convert a document"},

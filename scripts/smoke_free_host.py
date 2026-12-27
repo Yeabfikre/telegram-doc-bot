@@ -28,6 +28,8 @@ CONTAINER = "docbot-free-smoke"
 ORIGIN = "http://127.0.0.1:18580"
 menus = queue.Queue()
 documents = queue.Queue()
+responses = queue.Queue()
+profiles = {}
 
 
 def png() -> bytes:
@@ -124,6 +126,9 @@ class Telegram(BaseHTTPRequestHandler):
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         method = self.path.rsplit("/", 1)[-1]
         data = fields(self.headers.get("Content-Type", ""), body)
+        if method in {"setMyDescription", "setMyShortDescription"}:
+            profiles[method] = data
+            return self.reply(True)
         if method == "getFile":
             name = data["file_id"]
             return self.reply(
@@ -144,7 +149,14 @@ class Telegram(BaseHTTPRequestHandler):
             }
             if method == "sendMessage" and "reply_markup" in data:
                 result["reply_markup"] = json.loads(data["reply_markup"])
-                menus.put(result)
+                if any(
+                    button.get("callback_data", "").startswith("cv:")
+                    for row in result["reply_markup"]["inline_keyboard"]
+                    for button in row
+                ):
+                    menus.put(result)
+            if method == "sendMessage":
+                responses.put(result)
             if method == "sendDocument":
                 documents.put(body)
             return self.reply(result)
@@ -190,7 +202,8 @@ def main():
         "PORT": "10000",
         "USE_LOCAL_BOT_API": "true",  # Redirect API calls to the test server, not Telegram.
         "LOCAL_BOT_API_URL": f"http://host.docker.internal:{api.server_port}",
-        "REDIS_URL": "redis://127.0.0.1:6379/0",
+        "REDIS_URL": "unix:///tmp/docbot-redis.sock?db=0",
+        "CELERY_BROKER_URL": "redis+socket:///tmp/docbot-redis.sock?virtual_host=0",
         "PDF_RENDER_ENGINE": "libreoffice",
         "MAX_FILE_SIZE_MB": "5",
         "MAX_PDF_PAGES": "20",
@@ -226,10 +239,39 @@ def main():
                 time.sleep(1)
         else:
             raise AssertionError("Free container did not become healthy")
+        ports = docker(
+            "exec",
+            CONTAINER,
+            "python",
+            "-c",
+            "ports={int(row.split()[1].split(':')[1],16) "
+            "for row in open('/proc/net/tcp').readlines()[1:] "
+            "if row.split()[3]=='0A'}; assert 6379 not in ports; assert 10000 in ports",
+        )
+        assert ports.returncode == 0
+        assert "Press Start" in profiles["setMyDescription"]["description"]
+        assert profiles["setMyShortDescription"]["short_description"]
+        for index, command in enumerate(["/start", "/help"], 1):
+            update(
+                {
+                    "update_id": index,
+                    "message": {
+                        "message_id": 100 + index,
+                        "date": int(time.time()),
+                        "chat": {"id": 42, "type": "private"},
+                        "from": {"id": 42, "is_bot": False, "first_name": "Tester"},
+                        "text": command,
+                        "entities": [{"type": "bot_command", "offset": 0, "length": len(command)}],
+                    },
+                }
+            )
+            response = responses.get(timeout=30)
+            assert "forward" in response["text"] and "reply_markup" in response
+            print(f"{command} returned instructions and quick actions", flush=True)
         for index, (name, content) in enumerate(fixtures.items(), 1):
             update(
                 {
-                    "update_id": index * 2,
+                    "update_id": index * 10,
                     "message": {
                         "message_id": index,
                         "date": int(time.time()),
@@ -253,7 +295,7 @@ def main():
             )
             update(
                 {
-                    "update_id": index * 2 + 1,
+                    "update_id": index * 10 + 1,
                     "callback_query": {
                         "id": str(index),
                         "chat_instance": "smoke",
