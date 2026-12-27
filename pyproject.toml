@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "telegram-doc-bot"
+version = "0.1.0"
+description = "A Telegram-native document conversion workspace"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "aiogram>=3.20,<4", "celery[redis]>=5.5,<6", "redis>=5,<7",
+  "pydantic-settings>=2.8,<3", "httpx>=0.28,<1", "pymupdf>=1.25,<2",
+  "Pillow>=11,<13", "pillow-heif>=0.22,<2", "img2pdf>=0.6,<1",
+  "pdfplumber>=0.11,<1", "openpyxl>=3.1,<4", "python-pptx>=1,<2",
+  "pdf2docx>=0.5.8,<1", "python-magic>=0.4.27; sys_platform != 'win32'",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "pytest-asyncio>=0.26,<2", "ruff>=0.11,<1", "fakeredis[lua]>=2.28,<3"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/docbot"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
