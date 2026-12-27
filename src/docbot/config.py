@@ -22,7 +22,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     def permits(self, user_id: int) -> bool:
-        return not self.allowed_user_ids or str(user_id) in self.allowed_user_ids.split(",")
+        return not self.allowed_user_ids or str(user_id) in {
+            value.strip() for value in self.allowed_user_ids.split(",")
+        }
 
 
 @lru_cache

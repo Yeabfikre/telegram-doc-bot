@@ -22,10 +22,17 @@ from docbot.transport import make_bot
 config = settings()
 app = Celery("docbot", broker=config.redis_url)
 app.conf.update(
-    task_serializer="json", accept_content=["json"], result_serializer="json",
-    task_ignore_result=True, worker_prefetch_multiplier=1, task_acks_late=False,
-    broker_connection_retry_on_startup=True, task_soft_time_limit=360, task_time_limit=390,
-    task_default_queue="fast", task_publish_retry=False,
+    task_serializer="json",
+    accept_content=["json"],
+    result_serializer="json",
+    task_ignore_result=True,
+    worker_prefetch_multiplier=1,
+    task_acks_late=False,
+    broker_connection_retry_on_startup=True,
+    task_soft_time_limit=360,
+    task_time_limit=390,
+    task_default_queue="fast",
+    task_publish_retry=False,
     beat_schedule={"cleanup": {"task": "docbot.cleanup", "schedule": 900}},
 )
 logger = logging.getLogger(__name__)
@@ -57,8 +64,9 @@ async def execute(job: Job, selection_key: str) -> None:
     try:
         with tempfile.TemporaryDirectory(prefix=f"{job.id}-", dir=config.job_temp_dir) as temp:
             directory = Path(temp)
-            await bot.edit_message_text("Converting…", chat_id=job.chat,
-                                        message_id=job.status_message)
+            await bot.edit_message_text(
+                "Converting…", chat_id=job.chat, message_id=job.status_message
+            )
             paths = []
             for index, source in enumerate(job.sources):
                 file = await bot.get_file(source.file_id)
@@ -83,28 +91,43 @@ async def execute(job: Job, selection_key: str) -> None:
             limit = 2_000_000_000 if config.use_local_bot_api else 50_000_000
             if result.stat().st_size > limit:
                 raise ValueError("The result exceeds Telegram's upload limit for this deployment")
-            await bot.edit_message_text("Uploading…", chat_id=job.chat,
-                                        message_id=job.status_message)
+            await bot.edit_message_text(
+                "Uploading…", chat_id=job.chat, message_id=job.status_message
+            )
             await bot.send_chat_action(job.chat, "upload_document")
             size = result.stat().st_size / 1_000_000
             elapsed = time.monotonic() - started
+            original_size = sum(path.stat().st_size for path in paths) / 1_000_000
+            caption = f"{original_size:.2f} → {size:.2f} MB · {elapsed:.1f}s"
+            if job.action == "pptx":
+                caption += "\nVisual slides: each PDF page is an image."
+            elif job.action == "docx" and extension(paths[0].name) == "pdf":
+                caption += "\nPlease review the layout before editing."
             await bot.send_document(
-                job.chat, FSInputFile(result),
-                caption=f"{size:.2f} MB · {elapsed:.1f}s",
-                reply_parameters=ReplyParameters(message_id=job.sources[0].message_id,
-                                                 allow_sending_without_reply=True),
+                job.chat,
+                FSInputFile(result),
+                caption=caption,
+                reply_parameters=ReplyParameters(
+                    message_id=job.sources[0].message_id, allow_sending_without_reply=True
+                ),
             )
             with suppress(TelegramAPIError):
                 await bot.delete_message(job.chat, job.status_message)
     except Exception as exc:
         # Never log Telegram request URLs, user passwords, or converter stderr.
         logger.warning("Job %s failed (%s)", job.id, type(exc).__name__)
-        message = str(exc) if isinstance(exc, ValueError) else (
-            "Conversion failed. The document may be damaged or a service is unavailable. "
-            "Please send it again and retry.")
+        message = (
+            str(exc)
+            if isinstance(exc, ValueError)
+            else (
+                "Conversion failed. The document may be damaged or a service is unavailable. "
+                "Please send it again and retry."
+            )
+        )
         with suppress(TelegramAPIError):
-            await bot.edit_message_text(message[:1000], chat_id=job.chat,
-                                        message_id=job.status_message)
+            await bot.edit_message_text(
+                message[:1000], chat_id=job.chat, message_id=job.status_message
+            )
     finally:
         await store.release(job, selection_key)
         await redis.aclose()

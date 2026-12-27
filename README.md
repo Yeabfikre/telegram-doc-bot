@@ -79,7 +79,8 @@ docker compose config --quiet
 Workers run in Linux containers. Tests generate their own small PDFs, images and
 spreadsheets. They do not need bot credentials. Tests for Gotenberg, LibreOffice,
 Pandoc, Ghostscript and OCR are separately marked integration and require those
-services/binaries. Live Telegram acceptance testing requires a bot token.
+services/binaries; run them with `RUN_INTEGRATION=1 uv run pytest tests/test_integration.py`.
+Live Telegram acceptance testing requires a bot token.
 
 ## Boundaries and operations
 

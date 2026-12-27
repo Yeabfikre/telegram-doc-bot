@@ -6,7 +6,7 @@ from pathlib import Path
 def safe_name(value: str) -> str:
     value = re.split(r"[/\\]", value)[-1]
     value = re.sub(r'[\x00-\x1f\x7f<>:"|?*]', "_", value).strip(" .")
-    return (value[:180] or "document")
+    return value[:180] or "document"
 
 
 def local_path(value: str, root: Path) -> Path:

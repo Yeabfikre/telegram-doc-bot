@@ -31,15 +31,44 @@ def bundle(paths: list[Path], destination: Path) -> Path:
 
 
 def pandoc(source: Path, target: Path) -> Path:
+    if extension(source.name) == "rtf":
+        intermediate = target.parent / "rtf-import"
+        intermediate.mkdir(exist_ok=True)
+        profile = (intermediate / "profile").resolve().as_uri()
+        run(
+            "libreoffice",
+            f"-env:UserInstallation={profile}",
+            "--headless",
+            "--convert-to",
+            "docx",
+            "--outdir",
+            str(intermediate),
+            str(source),
+        )
+        source = intermediate / f"{source.stem}.docx"
     source_format = PANDOC_READ.get(extension(source.name), extension(source.name))
     target_format = PANDOC_WRITE.get(extension(target.name), extension(target.name))
-    run("pandoc", "--sandbox", "-f", source_format, "-t", target_format,
-        str(source), "-o", str(target))
+    run(
+        "pandoc",
+        "--sandbox",
+        "-f",
+        source_format,
+        "-t",
+        target_format,
+        str(source),
+        "-o",
+        str(target),
+    )
     return target
 
 
 def to_pdf(source: Path, target: Path, config: Settings) -> Path:
     ext = extension(source.name)
+    if ext == "tsv":
+        normalized = target.with_suffix(".xlsx")
+        sheet_convert(source, normalized)
+        source = normalized
+        ext = "xlsx"
     if ext == "pdf":
         return source
     if ext in IMAGES:
@@ -49,14 +78,24 @@ def to_pdf(source: Path, target: Path, config: Settings) -> Path:
         else:
             normalized = target.with_suffix(".normalized.png")
             with Image.open(source) as image:
-                ImageOps.exif_transpose(image).convert("RGB").save(normalized)
+                oriented = ImageOps.exif_transpose(image)
+                background = Image.new("RGB", oriented.size, "white")
+                if "A" in oriented.getbands():
+                    background.paste(oriented, mask=oriented.getchannel("A"))
+                else:
+                    background.paste(oriented.convert("RGB"))
+                background.save(normalized)
             target.write_bytes(img2pdf.convert(str(normalized)))
         return target
     if ext not in OFFICE and ext != "html":
         rendered = target.with_suffix(".html")
         if ext == "txt":
-            rendered.write_text("<meta charset='utf-8'><pre>" + html.escape(
-                source.read_text(encoding="utf-8")) + "</pre>", encoding="utf-8")
+            rendered.write_text(
+                "<meta charset='utf-8'><pre>"
+                + html.escape(source.read_text(encoding="utf-8"))
+                + "</pre>",
+                encoding="utf-8",
+            )
         else:
             pandoc(source, rendered)
         source = rendered
@@ -95,11 +134,26 @@ def sheet_convert(source: Path, target: Path) -> Path:
         out_dir = target.parent / "libreoffice"
         out_dir.mkdir(exist_ok=True)
         profile = (target.parent / "lo-profile").resolve().as_uri()
-        run("libreoffice", f"-env:UserInstallation={profile}", "--headless", "--convert-to",
-            target.suffix[1:], "--outdir", str(out_dir), str(source))
-        result = out_dir / (source.stem + target.suffix)
-        result.replace(target)
-        return target
+        source_for_export = source
+        output_format = "xlsx" if ext in {"xls", "ods"} else "ods"
+        if ext in {"csv", "tsv"}:
+            source_for_export = target.parent / "sheet-import.xlsx"
+            sheet_convert(source, source_for_export)
+        run(
+            "libreoffice",
+            f"-env:UserInstallation={profile}",
+            "--headless",
+            "--convert-to",
+            output_format,
+            "--outdir",
+            str(out_dir),
+            str(source_for_export),
+        )
+        result = out_dir / (source_for_export.stem + f".{output_format}")
+        if target.suffix == f".{output_format}":
+            result.replace(target)
+            return target
+        return sheet_convert(result, target)
     sheets = []
     if ext == "xlsx":
         book = load_workbook(source, read_only=True, data_only=True)
@@ -125,7 +179,9 @@ def sheet_convert(source: Path, target: Path) -> Path:
                         cell.data_type = "s"
         book.save(target)
     elif target.suffix == ".json":
-        target.write_text(json.dumps(dict(sheets), ensure_ascii=False, default=str), encoding="utf-8")
+        target.write_text(
+            json.dumps(dict(sheets), ensure_ascii=False, default=str), encoding="utf-8"
+        )
     else:
         paths = []
         for index, (_, rows) in enumerate(sheets, 1):
@@ -197,12 +253,20 @@ def pdf_convert(source: Path, target: Path, action: str, options: dict) -> Path:
                 elif action == "numbers":
                     page.insert_text((page.rect.width / 2, page.rect.height - 24), str(index))
                 elif action == "watermark":
-                    page.insert_text((36, 50), options["text"][:120], fontsize=20,
-                                     fill_opacity=0.3, color=(0.35, 0.35, 0.35))
+                    page.insert_text(
+                        (36, 50),
+                        options["text"][:120],
+                        fontsize=20,
+                        fill_opacity=0.3,
+                        color=(0.35, 0.35, 0.35),
+                    )
             kwargs = {"garbage": 4, "deflate": True}
             if action == "protect":
-                kwargs.update(encryption=pymupdf.PDF_ENCRYPT_AES_256,
-                              user_pw=options["password"], owner_pw=options["password"])
+                kwargs.update(
+                    encryption=pymupdf.PDF_ENCRYPT_AES_256,
+                    user_pw=options["password"],
+                    owner_pw=options["password"],
+                )
             doc.save(target, **kwargs)
         elif action == "pptx":
             from pptx import Presentation
@@ -216,11 +280,17 @@ def pdf_convert(source: Path, target: Path, action: str, options: dict) -> Path:
                 image = target.with_name(f"slide-{index}.png")
                 page.get_pixmap(dpi=144).save(image)
                 slide = slides.slides.add_slide(slides.slide_layouts[6])
-                ratio = min(slides.slide_width / page.rect.width,
-                            slides.slide_height / page.rect.height)
+                ratio = min(
+                    slides.slide_width / page.rect.width, slides.slide_height / page.rect.height
+                )
                 width, height = int(page.rect.width * ratio), int(page.rect.height * ratio)
-                slide.shapes.add_picture(str(image), (slides.slide_width - width) // 2,
-                                         (slides.slide_height - height) // 2, width, height)
+                slide.shapes.add_picture(
+                    str(image),
+                    (slides.slide_width - width) // 2,
+                    (slides.slide_height - height) // 2,
+                    width,
+                    height,
+                )
             slides.save(target)
         elif action in {"xlsx", "csv"}:
             import pdfplumber
@@ -251,26 +321,50 @@ def pdf_convert(source: Path, target: Path, action: str, options: dict) -> Path:
         elif action == "docx":
             from pdf2docx import Converter
 
+            if not any(page.get_text().strip() for page in doc):
+                raise ValueError("No text layer found. Run OCR first, then convert to Word.")
             converter = Converter(str(source))
             try:
                 converter.convert(str(target))
             finally:
                 converter.close()
         elif action == "compress":
-            run("gs", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.7", "-dPDFSETTINGS=/ebook",
-                "-dNOPAUSE", "-dBATCH", "-dSAFER", f"-sOutputFile={target}", str(source))
+            preset = options.get("preset", "ebook")
+            if preset not in {"printer", "ebook", "screen"}:
+                raise ValueError("Invalid compression preset")
+            run(
+                "gs",
+                "-sDEVICE=pdfwrite",
+                "-dCompatibilityLevel=1.7",
+                f"-dPDFSETTINGS=/{preset}",
+                "-dNOPAUSE",
+                "-dBATCH",
+                "-dSAFER",
+                f"-sOutputFile={target}",
+                str(source),
+            )
             if target.stat().st_size >= source.stat().st_size:
                 target.write_bytes(source.read_bytes())
         elif action in {"ocr", "pdfa"}:
-            run("ocrmypdf", "--skip-text", "--output-type", "pdfa-2" if action == "pdfa" else "pdf",
-                "--jobs", "1", str(source), str(target), timeout=290)
+            run(
+                "ocrmypdf",
+                "--skip-text",
+                "--output-type",
+                "pdfa-2" if action == "pdfa" else "pdf",
+                "--jobs",
+                "1",
+                str(source),
+                str(target),
+                timeout=290,
+            )
         else:
             raise ValueError("Unsupported PDF tool")
     return target
 
 
-def convert(sources: list[Path], action: str, options: dict, directory: Path,
-            config: Settings) -> Path:
+def convert(
+    sources: list[Path], action: str, options: dict, directory: Path, config: Settings
+) -> Path:
     if action == "merge":
         target = directory / "merged.pdf"
         with pymupdf.open() as merged:
@@ -296,9 +390,31 @@ def convert(sources: list[Path], action: str, options: dict, directory: Path,
     else:
         source = sources[0]
         ext = extension(source.name)
-        suffix = action if action in {"docx", "jpg", "png", "webp", "tiff", "bmp", "txt",
-                                      "md", "html", "epub", "odt", "rtf", "xlsx", "ods",
-                                      "csv", "tsv", "json", "pptx"} else "pdf"
+        suffix = (
+            action
+            if action
+            in {
+                "docx",
+                "jpg",
+                "png",
+                "webp",
+                "tiff",
+                "bmp",
+                "txt",
+                "md",
+                "html",
+                "epub",
+                "odt",
+                "rtf",
+                "xlsx",
+                "ods",
+                "csv",
+                "tsv",
+                "json",
+                "pptx",
+            }
+            else "pdf"
+        )
         target = directory / f"{source.stem}-converted.{suffix}"
         if action == "pdf":
             to_pdf(source, target, config)

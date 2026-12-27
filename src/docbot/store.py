@@ -38,8 +38,14 @@ class Store:
 
     async def admit(self, job: Job, selection_key: str, maximum: int) -> str:
         result = await self.redis.eval(
-            ADMIT, 3, f"active:{job.owner}", f"rate:{job.owner}",
-            f"selection-lock:{selection_key}", time.time(), maximum, job.id,
+            ADMIT,
+            3,
+            f"active:{job.owner}",
+            f"rate:{job.owner}",
+            f"selection-lock:{selection_key}",
+            time.time(),
+            maximum,
+            job.id,
         )
         return result.decode() if isinstance(result, bytes) else result
 

@@ -7,12 +7,19 @@ from contextlib import suppress
 from aiogram import Dispatcher, F, Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, ForceReply, Message
+from aiogram.types import (
+    CallbackQuery,
+    ErrorEvent,
+    ForceReply,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 from redis.asyncio import Redis
 
 from docbot.config import settings
 from docbot.files import safe_name
-from docbot.formats import actions
+from docbot.formats import IMAGES, actions, extension
 from docbot.keyboards import keyboard
 from docbot.models import Job, Selection, Source
 from docbot.store import Store
@@ -33,8 +40,11 @@ PROMPTS = {
 
 
 def permitted(message: Message) -> bool:
-    return bool(message.chat.type == "private" and message.from_user
-                and config.permits(message.from_user.id))
+    return bool(
+        message.chat.type == "private"
+        and message.from_user
+        and config.permits(message.from_user.id)
+    )
 
 
 @router.message(Command("start", "help"))
@@ -47,7 +57,8 @@ async def welcome(message: Message) -> None:
         "original quality. Photo albums can become one PDF.\n\n"
         "/merge — combine documents\n/formats — supported formats\n/cancel — exit merge mode\n\n"
         "Files are processed on this bot’s server. Temporary working copies are deleted "
-        "after each job; Telegram retains messages and files under its own policies.")
+        "after each job; Telegram retains messages and files under its own policies."
+    )
 
 
 @router.message(Command("formats"))
@@ -60,7 +71,8 @@ async def formats(message: Message) -> None:
             "image formats, merge, split, reorder, compress, rotate, page numbers, watermark, "
             "password protection, password-based unlock, OCR and PDF/A-2.\n\n"
             "PDF exports can lose layout. Scans need OCR; slides contain page images. "
-            "Webpage URLs and SVG are not supported yet.")
+            "Webpage URLs and SVG are not supported yet."
+        )
 
 
 @router.message(Command("merge", "cancel"))
@@ -73,7 +85,9 @@ async def merge_mode(message: Message) -> None:
         await message.answer("Merge mode closed. Send a file to convert it.")
     else:
         await redis.set(f"merge-mode:{message.from_user.id}", "1", ex=1800)
-        await message.answer("Merge mode is on. Send files in the order you want. Use /cancel to exit.")
+        await message.answer(
+            "Merge mode is on. Send files in the order you want. Use /cancel to exit."
+        )
 
 
 async def show_selection(message: Message, sources: list[Source]) -> None:
@@ -84,12 +98,11 @@ async def show_selection(message: Message, sources: list[Source]) -> None:
 
 
 async def show_merge(message: Message, sources: list[Source]) -> None:
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-
     owner = message.from_user.id
     queue_key = f"merge:{owner}"
     # One atomic append keeps overlapping updates in Telegram order.
-    await redis.rpush(queue_key, *(source.model_dump_json() for source in sources))
+    if sources:
+        await redis.rpush(queue_key, *(source.model_dump_json() for source in sources))
     await redis.expire(queue_key, 1800)
     values = await redis.lrange(queue_key, 0, -1)
     if len(values) > 30:
@@ -98,16 +111,26 @@ async def show_merge(message: Message, sources: list[Source]) -> None:
         await message.answer("Merge queue is limited to 30 files.")
     queued = [Source.model_validate_json(value) for value in values]
     key = await store.save(Selection(owner=owner, chat=message.chat.id, sources=queued))
-    markup = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=f"Merge {len(queued)} files", callback_data=f"cv:{key}:merge"),
-        InlineKeyboardButton(text="Clear", callback_data=f"clear:{key}:0")]])
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"Merge {len(queued)} files", callback_data=f"cv:{key}:merge"
+                ),
+                InlineKeyboardButton(text="Remove last", callback_data=f"pop:{key}:0"),
+            ],
+            [InlineKeyboardButton(text="Clear", callback_data=f"clear:{key}:0")],
+        ]
+    )
     text = "Merge queue\n" + "\n".join(
-        f"{index}. {source.name[:70]}" for index, source in enumerate(queued, 1))
+        f"{index}. {source.name[:70]}" for index, source in enumerate(queued, 1)
+    )
     status = await redis.get(f"merge-status:{owner}")
     if status:
         try:
-            await message.bot.edit_message_text(text, chat_id=message.chat.id,
-                                               message_id=int(status), reply_markup=markup)
+            await message.bot.edit_message_text(
+                text, chat_id=message.chat.id, message_id=int(status), reply_markup=markup
+            )
             return
         except TelegramAPIError:
             pass
@@ -126,8 +149,10 @@ async def flush_album(message: Message, album_key: str) -> None:
         values = await redis.lrange(album_key, 0, -1)
         await redis.delete(album_key)
         if values:
-            sources = sorted([Source.model_validate_json(value) for value in values],
-                             key=lambda source: source.message_id)
+            sources = sorted(
+                [Source.model_validate_json(value) for value in values],
+                key=lambda source: source.message_id,
+            )
             if await redis.exists(f"merge-mode:{message.from_user.id}"):
                 await show_merge(message, sources)
             else:
@@ -145,18 +170,27 @@ async def receive(message: Message) -> None:
     if not permitted(message):
         return
     attachment = message.document or message.photo[-1]
-    name = safe_name(message.document.file_name or "document") if message.document else (
-        f"photo-{message.message_id}.jpg")
+    name = (
+        safe_name(message.document.file_name or "document")
+        if message.document
+        else (f"photo-{message.message_id}.jpg")
+    )
     if not actions(name):
         await message.answer("This format isn’t supported yet. Use /formats to see the options.")
         return
-    limit = min(config.max_file_size_mb * 1_000_000,
-                2_000_000_000 if config.use_local_bot_api else 20_000_000)
+    limit = min(
+        config.max_file_size_mb * 1_000_000,
+        2_000_000_000 if config.use_local_bot_api else 20_000_000,
+    )
     if (attachment.file_size or 0) > limit:
         await message.answer(f"This deployment accepts files up to {limit // 1_000_000} MB.")
         return
-    source = Source(file_id=attachment.file_id, name=name, size=attachment.file_size or 0,
-                    message_id=message.message_id)
+    source = Source(
+        file_id=attachment.file_id,
+        name=name,
+        size=attachment.file_size or 0,
+        message_id=message.message_id,
+    )
     if message.media_group_id:
         key = f"album:{message.chat.id}:{message.media_group_id}"
         await redis.rpush(key, source.model_dump_json())
@@ -171,26 +205,43 @@ async def receive(message: Message) -> None:
         await show_selection(message, [source])
 
 
-async def enqueue(message: Message, selection: Selection, key: str, action: str,
-                  options: dict | None = None) -> None:
-    job = Job(id=secrets.token_hex(8), owner=selection.owner, chat=selection.chat,
-              status_message=message.message_id, sources=selection.sources,
-              action=action, options=options or {})
+async def enqueue(
+    message: Message, selection: Selection, key: str, action: str, options: dict | None = None
+) -> None:
+    job = Job(
+        id=secrets.token_hex(8),
+        owner=selection.owner,
+        chat=selection.chat,
+        status_message=message.message_id,
+        sources=selection.sources,
+        action=action,
+        options=options or {},
+    )
     admitted = await store.admit(job, key, config.max_concurrent_jobs_per_user)
     if admitted != "ok":
-        await message.answer({"busy": "You already have two active jobs. Please wait.",
-                              "rate": "Please wait a minute before starting more conversions.",
-                              "duplicate": "This selection is already being converted."}[admitted])
+        await message.answer(
+            {
+                "busy": "You already have two active jobs. Please wait.",
+                "rate": "Please wait a minute before starting more conversions.",
+                "duplicate": "This selection is already being converted.",
+            }[admitted]
+        )
         return
     try:
         await message.edit_text("Queued…")
         await asyncio.to_thread(
-            conversion.apply_async, args=[job.model_dump(), key],
-            queue="heavy_ocr" if action in {"ocr", "pdfa"} else "fast", expires=600,
+            conversion.apply_async,
+            args=[job.model_dump(), key],
+            queue="heavy_ocr" if action in {"ocr", "pdfa"} else "fast",
+            expires=600,
+            argsrepr=f"[job={job.id}, action={job.action}]",
         )
         if action == "merge":
-            await redis.delete(f"merge:{selection.owner}", f"merge-mode:{selection.owner}",
-                               f"merge-status:{selection.owner}")
+            await redis.delete(
+                f"merge:{selection.owner}",
+                f"merge-mode:{selection.owner}",
+                f"merge-status:{selection.owner}",
+            )
     except Exception:
         await store.release(job, key)
         await message.edit_text("The conversion queue is unavailable. Please send your file again.")
@@ -207,7 +258,11 @@ async def callback(query: CallbackQuery) -> None:
         return
     command, key, action = parts
     selection = await store.get(key)
-    if not selection or selection.owner != query.from_user.id or selection.chat != query.message.chat.id:
+    if (
+        not selection
+        or selection.owner != query.from_user.id
+        or selection.chat != query.message.chat.id
+    ):
         await query.answer("This menu has expired or belongs to someone else.", show_alert=True)
         return
     await query.answer()
@@ -216,25 +271,68 @@ async def callback(query: CallbackQuery) -> None:
     elif command == "pg":
         page = int(action) if action.isdigit() else 0
         await query.message.edit_reply_markup(
-            reply_markup=keyboard(key, [source.name for source in selection.sources], min(page, 3)))
+            reply_markup=keyboard(key, [source.name for source in selection.sources], min(page, 3))
+        )
     elif command == "clear":
-        await redis.delete(f"merge:{selection.owner}", f"merge-status:{selection.owner}",
-                           f"merge-mode:{selection.owner}")
+        await redis.delete(
+            f"merge:{selection.owner}",
+            f"merge-status:{selection.owner}",
+            f"merge-mode:{selection.owner}",
+        )
         await query.message.edit_text("Merge queue cleared.")
     elif command == "add":
         # Callback messages are authored by the bot; retain the real owner explicitly.
         incoming = query.message.model_copy(update={"from_user": query.from_user})
         await show_merge(incoming, selection.sources)
+    elif command == "pop":
+        await redis.rpop(f"merge:{selection.owner}")
+        if await redis.llen(f"merge:{selection.owner}"):
+            incoming = query.message.model_copy(update={"from_user": query.from_user})
+            await show_merge(incoming, [])
+        else:
+            await redis.delete(f"merge-status:{selection.owner}")
+            await query.message.edit_text("Merge queue is empty. Send more files or use /cancel.")
+    elif command == "cm":
+        if action not in {"printer", "ebook", "screen"} or any(
+            extension(source.name) != "pdf" for source in selection.sources
+        ):
+            return
+        await enqueue(query.message, selection, key, "compress", {"preset": action})
     elif command == "cv":
-        if action != "merge" and any(action not in actions(source.name)
-                                     for source in selection.sources):
+        if action != "merge" and any(
+            action not in actions(source.name)
+            and not (
+                len(selection.sources) > 1
+                and extension(source.name) in IMAGES
+                and action == extension(source.name)
+            )
+            for source in selection.sources
+        ):
             await query.message.answer("That conversion isn’t available for these files.")
             return
-        if action in PROMPTS:
+        if action == "compress":
+            await query.message.edit_reply_markup(
+                reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[
+                        [
+                            InlineKeyboardButton(text=label, callback_data=f"cm:{key}:{preset}")
+                            for label, preset in [
+                                ("Light", "printer"),
+                                ("Balanced", "ebook"),
+                                ("Smallest", "screen"),
+                            ]
+                        ],
+                        [InlineKeyboardButton(text="‹ Back", callback_data=f"pg:{key}:0")],
+                    ]
+                )
+            )
+        elif action in PROMPTS:
             prompt = await query.message.answer(PROMPTS[action], reply_markup=ForceReply())
-            await redis.set(f"prompt:{selection.owner}:{prompt.message_id}",
-                            json.dumps({"key": key, "action": action,
-                                        "status": query.message.message_id}), ex=300)
+            await redis.set(
+                f"prompt:{selection.owner}:{prompt.message_id}",
+                json.dumps({"key": key, "action": action, "status": query.message.message_id}),
+                ex=300,
+            )
         else:
             await enqueue(query.message, selection, key, action)
 
@@ -244,7 +342,9 @@ async def text_reply(message: Message) -> None:
     if not permitted(message):
         return
     prompt = message.reply_to_message
-    value = await redis.getdel(f"prompt:{message.from_user.id}:{prompt.message_id}") if prompt else None
+    value = (
+        await redis.getdel(f"prompt:{message.from_user.id}:{prompt.message_id}") if prompt else None
+    )
     if not value:
         await message.answer("Send a document or photo to get started. Use /help for more.")
         return
@@ -267,6 +367,16 @@ async def text_reply(message: Message) -> None:
         await prompt.delete()
 
 
+@router.errors()
+async def handle_error(event: ErrorEvent) -> bool:
+    logging.getLogger(__name__).warning("Update failed (%s)", type(event.exception).__name__)
+    message = event.update.message
+    if message and permitted(message):
+        with suppress(TelegramAPIError):
+            await message.answer("Something went wrong. Please try again in a moment.")
+    return True
+
+
 async def main() -> None:
     if not config.bot_token.get_secret_value():
         raise SystemExit("Set BOT_TOKEN in .env before starting the bot")
@@ -276,13 +386,15 @@ async def main() -> None:
     dispatcher.include_router(router)
     try:
         await redis.ping()
-        await bot.set_my_commands([
-            {"command": "start", "description": "Convert a document"},
-            {"command": "merge", "description": "Combine files into one PDF"},
-            {"command": "formats", "description": "Supported conversions"},
-            {"command": "cancel", "description": "Exit merge mode"},
-            {"command": "help", "description": "How it works"},
-        ])
+        await bot.set_my_commands(
+            [
+                {"command": "start", "description": "Convert a document"},
+                {"command": "merge", "description": "Combine files into one PDF"},
+                {"command": "formats", "description": "Supported conversions"},
+                {"command": "cancel", "description": "Exit merge mode"},
+                {"command": "help", "description": "How it works"},
+            ]
+        )
         await dispatcher.start_polling(bot)
     finally:
         for task in album_tasks:

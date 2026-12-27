@@ -52,6 +52,10 @@ services:
       - --chromium-disable-javascript=true
       - --chromium-deny-private-ips=true
       - --chromium-deny-public-ips=true
+      - --chromium-auto-start=true
+      - --libreoffice-auto-start=true
+      - --libreoffice-deny-private-ips=true
+      - --libreoffice-deny-public-ips=true
     restart: unless-stopped
     shm_size: 256m
     mem_limit: 2g

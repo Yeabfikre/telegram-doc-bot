@@ -7,9 +7,25 @@ SHEETS = {"xls", "xlsx", "ods", "csv", "tsv"}
 PANDOC_READ = {"txt": "markdown", "md": "markdown"}
 PANDOC_WRITE = {"txt": "plain", "md": "gfm"}
 PDF_ACTIONS = [
-    "docx", "jpg", "png", "txt", "md", "xlsx", "csv", "pptx", "images",
-    "compress", "split", "extract", "rotate", "numbers", "watermark", "protect", "unlock",
-    "ocr", "pdfa",
+    "docx",
+    "jpg",
+    "png",
+    "txt",
+    "md",
+    "xlsx",
+    "csv",
+    "pptx",
+    "images",
+    "compress",
+    "split",
+    "extract",
+    "rotate",
+    "numbers",
+    "watermark",
+    "protect",
+    "unlock",
+    "ocr",
+    "pdfa",
 ]
 
 
