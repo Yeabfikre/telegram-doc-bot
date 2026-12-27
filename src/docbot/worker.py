@@ -60,10 +60,11 @@ async def execute(job: Job, selection_key: str) -> None:
     store = Store(redis)
     bot = make_bot(config)
     started = time.monotonic()
-    config.job_temp_dir.mkdir(parents=True, exist_ok=True)
     try:
+        config.job_temp_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=f"{job.id}-", dir=config.job_temp_dir) as temp:
             directory = Path(temp)
+            (directory / ".docbot-job").touch()
             await bot.edit_message_text(
                 "Converting…", chat_id=job.chat, message_id=job.status_message
             )
@@ -145,5 +146,10 @@ def cleanup() -> None:
     if not root.exists():
         return
     for path in root.iterdir():
-        if path.is_dir() and not path.is_symlink() and time.time() - path.stat().st_mtime > 1800:
+        if (
+            path.is_dir()
+            and not path.is_symlink()
+            and (path / ".docbot-job").is_file()
+            and time.time() - path.stat().st_mtime > 1800
+        ):
             shutil.rmtree(path)

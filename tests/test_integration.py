@@ -28,6 +28,41 @@ def test_pandoc_markdown_docx(tmp_path):
     assert output.stat().st_size > 0
 
 
+def test_office_pdf_and_rtf_interchange(tmp_path):
+    if not all(shutil.which(binary) for binary in ["pandoc", "libreoffice"]):
+        pytest.skip("Office and Pandoc not installed")
+    source = tmp_path / "notes.md"
+    source.write_text("# Office document\n\nHello world.")
+    config = Settings()
+    docx = convert([source], "docx", {}, tmp_path, config)
+    pdf = convert([docx], "pdf", {}, tmp_path, config)
+    assert pdf.stat().st_size > 0
+    rtf = convert([docx], "rtf", {}, tmp_path, config)
+    output = convert([rtf], "txt", {}, tmp_path, config)
+    assert "Hello world" in output.read_text()
+
+
+def test_spreadsheet_ods_json_and_pdf(tmp_path):
+    if not shutil.which("libreoffice"):
+        pytest.skip("LibreOffice not installed")
+    import json
+
+    from openpyxl import Workbook
+
+    source = tmp_path / "workbook.xlsx"
+    book = Workbook()
+    book.active.append(["name", "value"])
+    book.active.append(["first", 1])
+    book.create_sheet("Second").append(["second", 2])
+    book.save(source)
+    config = Settings()
+    ods = convert([source], "ods", {}, tmp_path, config)
+    data = convert([ods], "json", {}, tmp_path, config)
+    assert len(json.loads(data.read_text())) == 2
+    pdf = convert([source], "pdf", {}, tmp_path, config)
+    assert pdf.stat().st_size > 0
+
+
 def test_ghostscript_and_ocr(tmp_path):
     if not all(shutil.which(binary) for binary in ["gs", "ocrmypdf"]):
         pytest.skip("Ghostscript/OCRmyPDF not installed")

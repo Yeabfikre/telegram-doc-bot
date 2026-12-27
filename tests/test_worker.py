@@ -1,3 +1,5 @@
+import os
+import time
 from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
@@ -46,3 +48,24 @@ async def test_worker_cleans_temporary_files_and_reservations(tmp_path, monkeypa
     assert not list(tmp_path.iterdir())
     assert bot.send_document.await_count == (0 if fails else 1)
     bot.session.close.assert_awaited_once()
+
+
+def test_sweeper_only_removes_old_marked_workspaces(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        worker, "config", worker.config.model_copy(update={"job_temp_dir": tmp_path})
+    )
+    abandoned = tmp_path / "old-job"
+    abandoned.mkdir()
+    (abandoned / ".docbot-job").touch()
+    unrelated = tmp_path / "unrelated"
+    unrelated.mkdir()
+    recent = tmp_path / "recent-job"
+    recent.mkdir()
+    (recent / ".docbot-job").touch()
+    old = time.time() - 3600
+    os.utime(abandoned, (old, old))
+    os.utime(unrelated, (old, old))
+    worker.cleanup.run()
+    assert not abandoned.exists()
+    assert unrelated.is_dir()
+    assert recent.is_dir()
