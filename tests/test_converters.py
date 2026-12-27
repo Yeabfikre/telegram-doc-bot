@@ -149,6 +149,7 @@ def test_free_profile_merge_limit_is_enforced(pdf, tmp_path, config):
 
 def test_existing_pdf_batch_can_return_separate_pdfs(pdf, tmp_path, config):
     output = convert([pdf, pdf], "pdf", {}, tmp_path, config)
+    assert pdf.exists()
     with zipfile.ZipFile(output) as archive:
         assert len(archive.namelist()) == 2
         for name in archive.namelist():

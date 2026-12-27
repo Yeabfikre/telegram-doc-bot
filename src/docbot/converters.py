@@ -1,6 +1,7 @@
 import csv
 import html
 import json
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -452,7 +453,9 @@ def convert(
         )
         target = directory / f"{source.stem}-converted.{suffix}"
         if action == "pdf":
-            target = to_pdf(source, target, config)
+            converted = to_pdf(source, target, config)
+            if converted != target:
+                shutil.copyfile(converted, target)
         elif ext == "pdf":
             target = pdf_convert(source, target, action, options, config.max_pdf_pages)
         elif ext in IMAGES:
