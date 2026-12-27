@@ -217,7 +217,7 @@ def main():
             *options,
             "docbot-free:ci",
         )
-        for _ in range(60):
+        for _ in range(180):
             try:
                 with urllib.request.urlopen(ORIGIN + "/healthz", timeout=2) as response:
                     if response.status == 200:
@@ -263,7 +263,7 @@ def main():
                     },
                 }
             )
-            output = documents.get(timeout=120)
+            output = documents.get(timeout=180)
             assert b"%PDF-" in output, f"{name} did not produce a PDF upload"
             print(f"{name} → PDF delivered under 512 MB / 0.1 CPU", flush=True)
             time.sleep(2)

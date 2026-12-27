@@ -6,21 +6,29 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
-from aiogram.exceptions import TelegramAPIError
-from aiogram.types import FSInputFile, ReplyParameters
 from redis.asyncio import Redis
 
 from docbot.config import settings
-from docbot.converters import convert
 from docbot.files import local_path, safe_name
 from docbot.formats import extension
 from docbot.models import Job
 from docbot.queue import app
 from docbot.store import Store
-from docbot.transport import make_bot
 
 config = settings()
 logger = logging.getLogger(__name__)
+
+
+def make_bot(config):
+    from docbot.transport import make_bot as factory
+
+    return factory(config)
+
+
+def convert(*args, **kwargs):
+    from docbot.converters import convert as engine
+
+    return engine(*args, **kwargs)
 
 
 def validate_source(path: Path) -> None:
@@ -41,10 +49,13 @@ def validate_source(path: Path) -> None:
 
 
 async def execute(job: Job, selection_key: str) -> None:
+    started = time.monotonic()
+    from aiogram.exceptions import TelegramAPIError
+    from aiogram.types import FSInputFile, ReplyParameters
+
     redis = Redis.from_url(config.redis_url)
     store = Store(redis)
     bot = make_bot(config)
-    started = time.monotonic()
     try:
         cleanup.run()
         config.job_temp_dir.mkdir(parents=True, exist_ok=True)

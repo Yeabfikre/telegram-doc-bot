@@ -10,7 +10,8 @@ The normal Docker Compose profile remains available with the full tool set.
   hours shared across your workspace each month. Other services use the same quota.
 - It sleeps after 15 minutes without inbound traffic. A Telegram webhook request
   can start it again; Render documents a wake-up time of about one minute. Telegram
-  retries failed webhook deliveries, but prompt responses and delivery after long
+  Application cold starts can add further delay on 0.1 CPU. Telegram retries
+  failed webhook deliveries, but prompt responses and delivery after long
   outages are not guaranteed. No artificial keep-alive service is used.
 - Free filesystems are ephemeral. Sleep, restart or redeployment can lose Redis
   selections and queued jobs. Resend a file if an old button expires or a job is
@@ -30,7 +31,7 @@ Sources: [Render Free limitations](https://render.com/docs/free) and
 | Input file size | 5 MB |
 | PDF pages / resulting PDF | 20 |
 | Files per batch or merge | 5 |
-| Conversion worker | 1, recycled after each job |
+| Conversion worker | 1, recycled after every 5 jobs |
 | Per-user active jobs | 1 |
 | Office rendering | On-demand LibreOffice |
 | HTML / Markdown / EPUB PDF rendering | Pandoc → DOCX → LibreOffice |
@@ -44,8 +45,9 @@ formatting; browser CSS layout is not reproduced. Embedded fonts or large images
 can exceed 512 MB even for a small input, and a failed job may restart the service.
 These are conservative starting limits, not a promise that every permitted file fits.
 
-The bot process only imports the lightweight queue publisher, keeping the conversion
-libraries out of its memory. All conversion work stays in the worker. Local Redis
+The bot process only imports the lightweight queue publisher. Workers defer their
+Telegram and conversion imports until a job arrives, keeping startup CPU available
+for the webhook. All conversion work stays in the worker. Local Redis
 and the webhook live in the same container; only the webhook HTTP port is public.
 Working files are removed after each job; old marked workspaces are swept before
 subsequent jobs, without a separate scheduler process.
