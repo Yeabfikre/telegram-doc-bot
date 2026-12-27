@@ -8,6 +8,8 @@
   channel membership is not required. Telegram protected-content restrictions apply.
 - Default to standard Bot API for easy setup. Optional local API profile enables
   large files with a shared read-only download volume.
+- Application containers use UID/GID 101 to match the aiogram local API image's
+  cache owner. This lets non-root workers read files in its private directories.
 - Short-lived metadata, random callback identifiers, owner checks, atomic Redis
   admission, and isolated temporary workspaces. No file contents in logs.
 - PDF-to-PPTX is explicitly visual (one image per slide). Table extraction is for

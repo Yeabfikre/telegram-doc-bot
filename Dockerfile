@@ -8,8 +8,10 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN pip install --no-cache-dir uv && uv sync --frozen --no-dev --no-install-project
 COPY src ./src
-RUN uv sync --frozen --no-dev && useradd -m -u 1000 bot \
+RUN uv sync --frozen --no-dev \
+    && groupadd --non-unique --gid 101 bot \
+    && useradd --system --non-unique --uid 101 --gid bot --create-home bot \
     && mkdir -p /tmp/bot_jobs && chown bot:bot /tmp/bot_jobs
-ENV PATH="/app/.venv/bin:$PATH"
+ENV PATH="/app/.venv/bin:$PATH" HOME="/home/bot"
 USER bot
 CMD ["python", "-m", "docbot.bot"]

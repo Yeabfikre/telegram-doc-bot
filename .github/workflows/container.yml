@@ -1,0 +1,20 @@
+name: Container
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - Dockerfile
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/container.yml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production container
+        run: docker build --tag docbot:ci .
+      - name: Check runtime imports and non-root cache access identity
+        run: |
+          docker run --rm --entrypoint python docbot:ci -c "import os; import docbot.bot; import magic; import pymupdf; assert os.getuid() == 101; print('Runtime imports and local API UID verified')"
