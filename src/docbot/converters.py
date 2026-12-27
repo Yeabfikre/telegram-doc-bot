@@ -48,9 +48,22 @@ def pandoc(source: Path, target: Path) -> Path:
         source = intermediate / f"{source.stem}.docx"
     source_format = PANDOC_READ.get(extension(source.name), extension(source.name))
     target_format = PANDOC_WRITE.get(extension(target.name), extension(target.name))
+    extra = []
+    if target_format in {"docx", "odt"}:
+        # Disk-based default references must be explicitly allowed by the sandbox.
+        reference = target.parent / f"reference.{target_format}"
+        run(
+            "pandoc",
+            "-o",
+            str(reference),
+            "--print-default-data-file",
+            f"reference.{target_format}",
+        )
+        extra = ["--reference-doc", str(reference)]
     run(
         "pandoc",
         "--sandbox",
+        *extra,
         "-f",
         source_format,
         "-t",

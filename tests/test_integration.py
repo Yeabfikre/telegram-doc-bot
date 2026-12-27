@@ -28,6 +28,16 @@ def test_pandoc_markdown_docx(tmp_path):
     assert output.stat().st_size > 0
 
 
+@pytest.mark.parametrize("target", ["odt", "epub", "rtf", "html", "txt"])
+def test_pandoc_document_outputs(tmp_path, target):
+    if not shutil.which("pandoc"):
+        pytest.skip("Pandoc not installed")
+    source = tmp_path / "notes.md"
+    source.write_text("# Integration document\n\nHello.")
+    output = convert([source], target, {}, tmp_path, Settings())
+    assert output.stat().st_size > 0
+
+
 def test_office_pdf_and_rtf_interchange(tmp_path):
     if not all(shutil.which(binary) for binary in ["pandoc", "libreoffice"]):
         pytest.skip("Office and Pandoc not installed")

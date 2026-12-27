@@ -1,40 +1,38 @@
-"""Check local configuration without displaying credentials."""
+"""Verify a saved bot token without dependencies or credential output."""
 
-import asyncio
-import shutil
-import subprocess
+import json
+import os
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
-from docbot.config import settings
-from docbot.transport import make_bot
 
-
-async def main():
-    config = settings()
-    print(f"Docker CLI: {'installed' if shutil.which('docker') else 'missing'}")
-    if shutil.which("docker"):
-        try:
-            result = subprocess.run(
-                ["docker", "info", "--format", "{{.ServerVersion}}"],
-                capture_output=True,
-                timeout=15,
-            )
-            print(f"Docker engine: {'ready' if result.returncode == 0 else 'unavailable'}")
-        except subprocess.TimeoutExpired:
-            print("Docker engine: not responding")
-    if not config.bot_token.get_secret_value():
+def main() -> None:
+    token = os.environ.get("BOT_TOKEN", "")
+    if not token and Path(".env").exists():
+        for line in Path(".env").read_text(encoding="utf-8-sig").splitlines():
+            name, separator, value = line.partition("=")
+            if separator and name.strip() == "BOT_TOKEN":
+                token = value.strip().strip("\"'")
+    if not token:
         print("Bot token: missing. Set BOT_TOKEN in .env after using @BotFather /newbot.")
         return
-    bot = None
     try:
-        bot = make_bot(config)
-        identity = await bot.get_me()
-        print(f"Bot token: valid. Open https://t.me/{identity.username}")
+        request = urllib.request.Request(
+            f"https://api.telegram.org/bot{token}/getMe",
+            data=urllib.parse.urlencode({}).encode(),
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=20) as response:
+            result = json.load(response)
+        if result.get("ok"):
+            print(f"Bot token: valid. Open https://t.me/{result['result']['username']}")
+        else:
+            print("Bot token: rejected by Telegram.")
     except Exception as exc:
-        print(f"Bot token check failed ({type(exc).__name__}); credentials were not displayed.")
-    finally:
-        if bot:
-            await bot.session.close()
+        # HTTP exceptions may contain a URL with the token. Never print them.
+        print(f"Bot check failed ({type(exc).__name__}); credentials were not displayed.")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
