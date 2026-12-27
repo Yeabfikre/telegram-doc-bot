@@ -9,6 +9,7 @@ import img2pdf
 import pymupdf
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
+from pypandoc import get_pandoc_path
 
 from docbot.config import Settings
 from docbot.files import run, verify
@@ -48,22 +49,12 @@ def pandoc(source: Path, target: Path) -> Path:
         source = intermediate / f"{source.stem}.docx"
     source_format = PANDOC_READ.get(extension(source.name), extension(source.name))
     target_format = PANDOC_WRITE.get(extension(target.name), extension(target.name))
-    extra = []
-    if target_format in {"docx", "odt"}:
-        # Disk-based default references must be explicitly allowed by the sandbox.
-        reference = target.parent / f"reference.{target_format}"
-        run(
-            "pandoc",
-            "-o",
-            str(reference),
-            "--print-default-data-file",
-            f"reference.{target_format}",
-        )
-        extra = ["--reference-doc", str(reference)]
+    # The bundled upstream build embeds data files. Debian's system build cannot
+    # render DOCX/EPUB in sandbox mode even with an explicit reference document.
+    binary = get_pandoc_path()
     run(
-        "pandoc",
+        binary,
         "--sandbox",
-        *extra,
         "-f",
         source_format,
         "-t",

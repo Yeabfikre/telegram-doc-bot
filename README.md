@@ -4,6 +4,9 @@ Forward a file, choose an output, receive your converted document. Built with
 aiogram, Celery, Redis and dedicated conversion engines. Private-chat bot with
 inline format menus, photo albums, a merge queue and one editable progress message.
 
+Document interchange uses the Pandoc binary bundled by `pypandoc-binary`. Its
+embedded data files allow Word and EPUB exports with Pandoc's sandbox enabled.
+
 ## Conversion matrix
 
 | Input | Output |
