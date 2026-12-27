@@ -9,7 +9,7 @@ The normal Docker Compose profile remains available with the full tool set.
 - Render's Free service has 512 MB RAM, 0.1 CPU and 750 free instance
   hours shared across your workspace each month. Other services use the same quota.
 - It sleeps after 15 minutes without inbound traffic. A Telegram webhook request
-  can start it again; Render documents a wake-up time of about one minute. Telegram
+  can start it again; Render documents a wake-up time of about one minute.
   Application cold starts can add further delay on 0.1 CPU. Telegram retries
   failed webhook deliveries, but prompt responses and delivery after long
   outages are not guaranteed. No artificial keep-alive service is used.

@@ -81,3 +81,17 @@ def test_bot_import_does_not_load_conversion_engines():
         timeout=30,
     )
     assert result.returncode == 0, result.stderr.decode()
+
+
+def test_worker_boot_does_not_load_telegram_or_conversion_engines():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import docbot.worker; "
+            "assert 'docbot.converters' not in sys.modules; assert 'aiogram' not in sys.modules",
+        ],
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr.decode()
