@@ -1,0 +1,72 @@
+name: telegram-doc-bot
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    REDIS_URL: redis://redis:6379/0
+    GOTENBERG_URL: http://gotenberg:3000
+  restart: unless-stopped
+  init: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  depends_on:
+    redis:
+      condition: service_healthy
+  volumes:
+    - jobs:/tmp/bot_jobs
+    - telegram-data:/var/lib/telegram-bot-api:ro
+services:
+  bot:
+    <<: *app
+    mem_limit: 512m
+    cpus: 1
+  worker:
+    <<: *app
+    command: celery -A docbot.worker:app worker -Q fast --concurrency=2 --loglevel=INFO
+    mem_limit: 3g
+    cpus: 2
+  ocr-worker:
+    <<: *app
+    command: celery -A docbot.worker:app worker -Q heavy_ocr --concurrency=1 --loglevel=INFO
+    mem_limit: 3g
+    cpus: 2
+  beat:
+    <<: *app
+    command: celery -A docbot.worker:app beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule
+    mem_limit: 256m
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy noeviction
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 384m
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    command:
+      - gotenberg
+      - --api-timeout=120s
+      - --chromium-disable-javascript=true
+      - --chromium-deny-private-ips=true
+      - --chromium-deny-public-ips=true
+    restart: unless-stopped
+    shm_size: 256m
+    mem_limit: 2g
+    cpus: 2
+    security_opt: [no-new-privileges:true]
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:latest
+    profiles: [local-api]
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      TELEGRAM_LOCAL: "1"
+    volumes:
+      - telegram-data:/var/lib/telegram-bot-api
+    restart: unless-stopped
+volumes:
+  jobs:
+  telegram-data:
