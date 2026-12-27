@@ -8,7 +8,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from pydantic import SecretStr
 
 from docbot.config import Settings
-from docbot.webhook import create_app, webhook_url
+from docbot.webhook import create_app, header_secret, webhook_url
 
 
 @pytest.mark.parametrize(
@@ -32,6 +32,13 @@ def test_webhook_url_has_no_bot_token():
     )
 
 
+def test_render_base64_secret_normalizes_to_telegram_allowed_characters():
+    config = Settings(_env_file=None, webhook_secret=SecretStr("+//render-secret=" * 3))
+    secret = header_secret(config)
+    assert len(secret) == 64
+    assert all(character in "0123456789abcdef" for character in secret)
+
+
 async def test_authenticated_webhook_and_health():
     config = Settings(_env_file=None, webhook_secret=SecretStr("a" * 64))
     bot = Bot("123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
@@ -49,7 +56,7 @@ async def test_authenticated_webhook_and_health():
         response = await client.post(
             "/telegram/webhook",
             json={"update_id": 1},
-            headers={"X-Telegram-Bot-Api-Secret-Token": "a" * 64},
+            headers={"X-Telegram-Bot-Api-Secret-Token": header_secret(config)},
         )
         assert response.status == 200
         dispatcher.feed_webhook_update.assert_awaited_once()

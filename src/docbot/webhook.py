@@ -1,7 +1,7 @@
 """Authenticated HTTP ingress for managed hosts that wake on incoming requests."""
 
 import asyncio
-import re
+import hashlib
 from urllib.parse import urlsplit
 
 from aiogram import Bot, Dispatcher
@@ -29,12 +29,16 @@ def webhook_url(base: str) -> str:
     return base.rstrip("/") + WEBHOOK_PATH
 
 
-def create_app(bot: Bot, dispatcher: Dispatcher, redis: Redis, config: Settings) -> web.Application:
+def header_secret(config: Settings) -> str:
     secret = config.webhook_secret.get_secret_value()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret):
-        raise ValueError(
-            "Set WEBHOOK_SECRET to 32–256 random letters, digits, underscores or hyphens"
-        )
+    if not 32 <= len(secret) <= 256:
+        raise ValueError("Set WEBHOOK_SECRET to a random secret of 32–256 characters")
+    # Render generates base64 secrets, while Telegram only accepts [A-Za-z0-9_-].
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def create_app(bot: Bot, dispatcher: Dispatcher, redis: Redis, config: Settings) -> web.Application:
+    secret = header_secret(config)
     app = web.Application(client_max_size=1024 * 1024)
 
     async def health(request: web.Request) -> web.Response:
@@ -60,7 +64,7 @@ async def serve(app: web.Application, bot: Bot, base: str, config: Settings) -> 
         await web.TCPSite(runner, "0.0.0.0", config.port).start()
         await bot.set_webhook(
             url,
-            secret_token=config.webhook_secret.get_secret_value(),
+            secret_token=header_secret(config),
             allowed_updates=["message", "callback_query"],
             max_connections=1,
             drop_pending_updates=False,
