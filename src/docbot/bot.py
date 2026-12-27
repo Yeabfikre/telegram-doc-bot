@@ -105,6 +105,9 @@ async def merge_mode(message: Message) -> None:
 
 
 async def show_selection(message: Message, sources: list[Source]) -> None:
+    if len(sources) > config.max_merge_files:
+        await message.answer(f"Please send at most {config.max_merge_files} files at a time.")
+        return
     selection = Selection(owner=message.from_user.id, chat=message.chat.id, sources=sources)
     key = await store.save(selection)
     label = sources[0].name if len(sources) == 1 else f"{len(sources)} files · choose an output"
@@ -239,7 +242,8 @@ async def enqueue(
     if admitted != "ok":
         await message.answer(
             {
-                "busy": "You already have two active jobs. Please wait.",
+                "busy": f"You already have {config.max_concurrent_jobs_per_user} active "
+                "job(s). Please wait.",
                 "rate": "Please wait a minute before starting more conversions.",
                 "duplicate": "This selection is already being converted.",
             }[admitted]
