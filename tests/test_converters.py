@@ -131,3 +131,17 @@ def test_ocr_recommended_for_scans(tmp_path, config):
         doc.save(path)
     with pytest.raises(ValueError, match="OCR"):
         convert([path], "txt", {}, tmp_path, config)
+
+
+def test_free_profile_rejects_disabled_tools_and_large_page_counts(pdf, tmp_path, config):
+    free = config.model_copy(update={"disabled_actions": "ocr,pdfa", "max_pdf_pages": 1})
+    with pytest.raises(ValueError, match="unavailable"):
+        convert([pdf], "ocr", {}, tmp_path, free)
+    with pytest.raises(ValueError, match="1 PDF pages"):
+        convert([pdf], "txt", {}, tmp_path, free)
+
+
+def test_free_profile_merge_limit_is_enforced(pdf, tmp_path, config):
+    free = config.model_copy(update={"max_merge_files": 1})
+    with pytest.raises(ValueError, match="at most 1 files"):
+        convert([pdf, pdf], "merge", {}, tmp_path, free)

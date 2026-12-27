@@ -1341,6 +1341,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiogram" },
+    { name = "aiohttp" },
     { name = "celery", extra = ["redis"] },
     { name = "httpx" },
     { name = "img2pdf" },
@@ -1368,6 +1369,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiogram", specifier = ">=3.20,<4" },
+    { name = "aiohttp", specifier = ">=3.9,<4" },
     { name = "celery", extras = ["redis"], specifier = ">=5.5,<6" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "img2pdf", specifier = ">=0.6,<1" },

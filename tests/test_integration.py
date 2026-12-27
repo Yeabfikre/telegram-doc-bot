@@ -82,3 +82,24 @@ def test_ghostscript_and_ocr(tmp_path):
     for action in ["compress", "ocr", "pdfa"]:
         result = convert([pdf], action, {}, tmp_path, Settings())
         assert result.stat().st_size > 0
+
+
+@pytest.mark.parametrize("kind", ["md", "docx", "pptx"])
+def test_free_profile_local_pdf_rendering(tmp_path, kind):
+    if not shutil.which("libreoffice"):
+        pytest.skip("LibreOffice not installed")
+    config = Settings().model_copy(update={"pdf_render_engine": "libreoffice"})
+    source = tmp_path / "free-host.md"
+    source.write_text("# Free hosting\n\nSmall document conversion.")
+    if kind == "docx":
+        source = convert([source], "docx", {}, tmp_path, config)
+    elif kind == "pptx":
+        from pptx import Presentation
+
+        source = tmp_path / "slides.pptx"
+        slides = Presentation()
+        slide = slides.slides.add_slide(slides.slide_layouts[0])
+        slide.shapes.title.text = "Free hosting"
+        slides.save(source)
+    output = convert([source], "pdf", {}, tmp_path, config)
+    assert output.stat().st_size > 0

@@ -13,7 +13,7 @@ jobs:
       - name: Install native engines
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pandoc ghostscript ocrmypdf libreoffice-calc libreoffice-writer fonts-liberation libmagic1
+          sudo apt-get install -y --no-install-recommends pandoc ghostscript ocrmypdf libreoffice-calc libreoffice-writer libreoffice-impress fonts-liberation libmagic1
       - run: uv sync --frozen
       - name: Start PDF renderer
         run: |

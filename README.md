@@ -1,5 +1,10 @@
 # Telegram Document Converter
 
+Bot: **Best_File_Converterbot**. To keep it available while your PC is off with
+zero hosting spend, use the [free managed hosting profile](docs/FREE_HOSTING.md).
+It has sleep, memory, file-size and tool limits. The Docker instructions below
+describe the full profile, which requires a host to remain running.
+
 Forward a file, choose an output, receive your converted document. Built with
 aiogram, Celery, Redis and dedicated conversion engines. Private-chat bot with
 inline format menus, photo albums, a merge queue and one editable progress message.

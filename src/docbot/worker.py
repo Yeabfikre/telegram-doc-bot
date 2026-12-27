@@ -8,7 +8,6 @@ from pathlib import Path
 
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import FSInputFile, ReplyParameters
-from celery import Celery
 from redis.asyncio import Redis
 
 from docbot.config import settings
@@ -16,25 +15,11 @@ from docbot.converters import convert
 from docbot.files import local_path, safe_name
 from docbot.formats import extension
 from docbot.models import Job
+from docbot.queue import app
 from docbot.store import Store
 from docbot.transport import make_bot
 
 config = settings()
-app = Celery("docbot", broker=config.redis_url)
-app.conf.update(
-    task_serializer="json",
-    accept_content=["json"],
-    result_serializer="json",
-    task_ignore_result=True,
-    worker_prefetch_multiplier=1,
-    task_acks_late=False,
-    broker_connection_retry_on_startup=True,
-    task_soft_time_limit=360,
-    task_time_limit=390,
-    task_default_queue="fast",
-    task_publish_retry=False,
-    beat_schedule={"cleanup": {"task": "docbot.cleanup", "schedule": 900}},
-)
 logger = logging.getLogger(__name__)
 
 
@@ -61,6 +46,7 @@ async def execute(job: Job, selection_key: str) -> None:
     bot = make_bot(config)
     started = time.monotonic()
     try:
+        cleanup.run()
         config.job_temp_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=f"{job.id}-", dir=config.job_temp_dir) as temp:
             directory = Path(temp)

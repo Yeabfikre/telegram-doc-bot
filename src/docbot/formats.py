@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from docbot.config import settings
+
 IMAGES = {"jpg", "png", "webp", "heic", "heif", "tiff", "bmp"}
 OFFICE = {"doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"}
 MARKUP = {"docx", "odt", "rtf", "md", "html", "epub", "txt"}
@@ -37,7 +39,8 @@ def extension(name: str) -> str:
 def actions(name: str) -> list[str]:
     ext = extension(name)
     if ext == "pdf":
-        return PDF_ACTIONS.copy()
+        disabled = {value.strip() for value in settings().disabled_actions.split(",")}
+        return [action for action in PDF_ACTIONS if action not in disabled]
     if ext in IMAGES:
         return ["pdf", *sorted(IMAGES - {"heic", "heif", ext})]
     if ext in SHEETS:

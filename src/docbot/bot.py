@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import secrets
 from contextlib import suppress
 
@@ -22,9 +23,9 @@ from docbot.files import safe_name
 from docbot.formats import IMAGES, actions, extension
 from docbot.keyboards import keyboard
 from docbot.models import Job, Selection, Source
+from docbot.queue import conversion
 from docbot.store import Store
 from docbot.transport import make_bot
-from docbot.worker import conversion
 
 router = Router()
 config = settings()
@@ -55,6 +56,8 @@ async def welcome(message: Message) -> None:
         "Your documents, converted.\n\n"
         "Send or forward a document, then choose a format. Send photos as files for "
         "original quality. Photo albums can become one PDF.\n\n"
+        f"Up to {min(config.max_file_size_mb, 2000 if config.use_local_bot_api else 20)} MB "
+        f"per file · PDFs up to {config.max_pdf_pages} pages.\n\n"
         "/merge — combine documents\n/formats — supported formats\n/cancel — exit merge mode\n\n"
         "Files are processed on this bot’s server. Temporary working copies are deleted "
         "after each job; Telegram retains messages and files under its own policies."
@@ -64,13 +67,24 @@ async def welcome(message: Message) -> None:
 @router.message(Command("formats"))
 async def formats(message: Message) -> None:
     if permitted(message):
+        optional = []
+        if "ocr" in actions("document.pdf"):
+            optional.append("OCR")
+        if "pdfa" in actions("document.pdf"):
+            optional.append("PDF/A-2")
+        extra = (
+            "Additional tools: " + ", ".join(optional) + ".\n\n"
+            if optional
+            else ("OCR and PDF/A are unavailable on this deployment.\n\n")
+        )
         await message.answer(
             "To PDF: Word, Excel, PowerPoint, OpenDocument, RTF, images, HTML, Markdown, "
             "TXT and EPUB.\n\nFrom PDF: Word, JPG/PNG, text, plain Markdown, table Excel/CSV "
             "and visual PowerPoint slides.\n\nAlso: document interchange, spreadsheet exports, "
             "image formats, merge, split, reorder, compress, rotate, page numbers, watermark, "
-            "password protection, password-based unlock, OCR and PDF/A-2.\n\n"
-            "PDF exports can lose layout. Scans need OCR; slides contain page images. "
+            "password protection and password-based unlock.\n\n"
+            + extra
+            + "PDF exports can lose layout. Scans need OCR; slides contain page images. "
             "Webpage URLs and SVG are not supported yet."
         )
 
@@ -94,6 +108,10 @@ async def show_selection(message: Message, sources: list[Source]) -> None:
     selection = Selection(owner=message.from_user.id, chat=message.chat.id, sources=sources)
     key = await store.save(selection)
     label = sources[0].name if len(sources) == 1 else f"{len(sources)} files · choose an output"
+    if config.pdf_render_engine == "libreoffice" and any(
+        extension(source.name) == "html" for source in sources
+    ):
+        label += "\nPDF keeps document contents and basic formatting; browser CSS is simplified."
     await message.answer(label, reply_markup=keyboard(key, [source.name for source in sources]))
 
 
@@ -105,10 +123,10 @@ async def show_merge(message: Message, sources: list[Source]) -> None:
         await redis.rpush(queue_key, *(source.model_dump_json() for source in sources))
     await redis.expire(queue_key, 1800)
     values = await redis.lrange(queue_key, 0, -1)
-    if len(values) > 30:
-        await redis.ltrim(queue_key, 0, 29)
-        values = values[:30]
-        await message.answer("Merge queue is limited to 30 files.")
+    if len(values) > config.max_merge_files:
+        await redis.ltrim(queue_key, 0, config.max_merge_files - 1)
+        values = values[: config.max_merge_files]
+        await message.answer(f"Merge queue is limited to {config.max_merge_files} files.")
     queued = [Source.model_validate_json(value) for value in values]
     key = await store.save(Selection(owner=owner, chat=message.chat.id, sources=queued))
     markup = InlineKeyboardMarkup(
@@ -395,7 +413,14 @@ async def main() -> None:
                 {"command": "help", "description": "How it works"},
             ]
         )
-        await dispatcher.start_polling(bot)
+        if config.bot_mode == "webhook":
+            from docbot.webhook import create_app, serve
+
+            base_url = config.webhook_base_url or os.environ.get("RENDER_EXTERNAL_URL", "")
+            application = create_app(bot, dispatcher, redis, config)
+            await serve(application, bot, base_url, config)
+        else:
+            await dispatcher.start_polling(bot)
     finally:
         for task in album_tasks:
             task.cancel()

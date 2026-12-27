@@ -91,6 +91,31 @@ def to_pdf(source: Path, target: Path, config: Settings) -> Path:
                 background.save(normalized)
             target.write_bytes(img2pdf.convert(str(normalized)))
         return target
+    if config.pdf_render_engine == "libreoffice":
+        # The free profile avoids a separate, always-running Chromium/Gotenberg service.
+        # Markup is imported semantically through DOCX; browser CSS is not preserved.
+        if ext not in OFFICE:
+            intermediate = target.with_suffix(".render.docx")
+            pandoc(source, intermediate)
+            source = intermediate
+        output_dir = target.parent / "pdf-render"
+        output_dir.mkdir(exist_ok=True)
+        profile = (target.parent / "pdf-profile").resolve().as_uri()
+        run(
+            "libreoffice",
+            f"-env:UserInstallation={profile}",
+            "--headless",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+            str(output_dir),
+            str(source),
+            timeout=90,
+        )
+        rendered_pdf = output_dir / f"{source.stem}.pdf"
+        verify(rendered_pdf)
+        rendered_pdf.replace(target)
+        return target
     if ext not in OFFICE and ext != "html":
         rendered = target.with_suffix(".html")
         if ext == "txt":
@@ -198,7 +223,7 @@ def sheet_convert(source: Path, target: Path) -> Path:
     return target
 
 
-def page_indices(value: str, total: int) -> list[int]:
+def page_indices(value: str, total: int, maximum: int = MAX_PAGES) -> list[int]:
     pages = []
     for part in value.split(","):
         bounds = part.strip().split("-")
@@ -211,17 +236,19 @@ def page_indices(value: str, total: int) -> list[int]:
         if not 1 <= start <= end <= total:
             raise ValueError(f"Page numbers must be between 1 and {total}")
         pages.extend(range(start - 1, end))
-        if len(pages) > MAX_PAGES:
-            raise ValueError("Select at most 500 pages")
+        if len(pages) > maximum:
+            raise ValueError(f"Select at most {maximum} pages")
     return pages
 
 
-def pdf_convert(source: Path, target: Path, action: str, options: dict) -> Path:
+def pdf_convert(
+    source: Path, target: Path, action: str, options: dict, maximum: int = MAX_PAGES
+) -> Path:
     with pymupdf.open(source) as doc:
         if doc.needs_pass and not doc.authenticate(options.get("password", "")):
             raise ValueError("This PDF needs its correct password. Use Unlock first.")
-        if len(doc) > MAX_PAGES:
-            raise ValueError("This version supports up to 500 PDF pages per job")
+        if len(doc) > maximum:
+            raise ValueError(f"This deployment supports up to {maximum} PDF pages per job")
         if action in {"txt", "md"}:
             text = "\n\n".join(page.get_text(sort=True) for page in doc)
             if not text.strip():
@@ -250,7 +277,7 @@ def pdf_convert(source: Path, target: Path, action: str, options: dict) -> Path:
             return bundle(paths, target.with_suffix(".zip"))
         elif action in {"rotate", "numbers", "watermark", "protect", "unlock", "extract"}:
             if action == "extract":
-                doc.select(page_indices(options["pages"], len(doc)))
+                doc.select(page_indices(options["pages"], len(doc), maximum))
             for index, page in enumerate(doc, 1):
                 if action == "rotate":
                     page.set_rotation((page.rotation + 90) % 360)
@@ -369,6 +396,10 @@ def pdf_convert(source: Path, target: Path, action: str, options: dict) -> Path:
 def convert(
     sources: list[Path], action: str, options: dict, directory: Path, config: Settings
 ) -> Path:
+    if len(sources) > config.max_merge_files:
+        raise ValueError(f"Use at most {config.max_merge_files} files per job")
+    if action in {value.strip() for value in config.disabled_actions.split(",")}:
+        raise ValueError("This tool is unavailable on the current hosting plan")
     if action == "merge":
         target = directory / "merged.pdf"
         with pymupdf.open() as merged:
@@ -377,8 +408,8 @@ def convert(
                 with pymupdf.open(path) as part:
                     if part.needs_pass:
                         raise ValueError("Unlock protected PDFs before merging")
-                    if len(merged) + len(part) > MAX_PAGES:
-                        raise ValueError("Merge supports up to 500 pages")
+                    if len(merged) + len(part) > config.max_pdf_pages:
+                        raise ValueError(f"Merge supports up to {config.max_pdf_pages} pages")
                     merged.insert_pdf(part)
             merged.save(target)
     elif len(sources) > 1:
@@ -423,7 +454,7 @@ def convert(
         if action == "pdf":
             to_pdf(source, target, config)
         elif ext == "pdf":
-            target = pdf_convert(source, target, action, options)
+            target = pdf_convert(source, target, action, options, config.max_pdf_pages)
         elif ext in IMAGES:
             image_convert(source, target)
         elif ext in SHEETS:
@@ -431,4 +462,10 @@ def convert(
         else:
             pandoc(source, target)
     verify(target)
+    if target.suffix == ".pdf":
+        with pymupdf.open(target) as result:
+            if len(result) > config.max_pdf_pages:
+                raise ValueError(
+                    f"The result exceeds this deployment's {config.max_pdf_pages}-page limit"
+                )
     return target
