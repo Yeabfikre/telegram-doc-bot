@@ -6,7 +6,7 @@ The normal Docker Compose profile remains available with the full tool set.
 
 ## What free means
 
-- Render's Free service has 512 MB RAM, a fractional CPU and 750 free instance
+- Render's Free service has 512 MB RAM, 0.1 CPU and 750 free instance
   hours shared across your workspace each month. Other services use the same quota.
 - It sleeps after 15 minutes without inbound traffic. A Telegram webhook request
   can start it again; Render documents a wake-up time of about one minute. Telegram
@@ -21,7 +21,7 @@ The normal Docker Compose profile remains available with the full tool set.
 - This application does not automatically upgrade resources or create paid services.
 
 Sources: [Render Free limitations](https://render.com/docs/free) and
-[Render pricing](https://render.com/pricing). Check these at deployment time.
+[Render compute plans](https://render.com/docs/compute-plans). Check these at deployment time.
 
 ## Resource choices
 

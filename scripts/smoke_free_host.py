@@ -208,7 +208,7 @@ def main():
             "--name",
             CONTAINER,
             "--memory=512m",
-            "--cpus=0.5",
+            "--cpus=0.1",
             "--add-host=host.docker.internal:host-gateway",
             "-p",
             "127.0.0.1:18580:10000",
@@ -265,12 +265,11 @@ def main():
             )
             output = documents.get(timeout=120)
             assert b"%PDF-" in output, f"{name} did not produce a PDF upload"
-            print(f"{name} → PDF delivered under 512 MB / 0.5 CPU", flush=True)
+            print(f"{name} → PDF delivered under 512 MB / 0.1 CPU", flush=True)
             time.sleep(2)
     except Exception:
-        print(
-            docker("logs", "--tail", "100", CONTAINER, check=False).stdout.decode(errors="replace")
-        )
+        logs = docker("logs", "--tail", "100", CONTAINER, check=False)
+        print((logs.stdout + logs.stderr).decode(errors="replace"))
         raise
     finally:
         docker("rm", "--force", CONTAINER, check=False)

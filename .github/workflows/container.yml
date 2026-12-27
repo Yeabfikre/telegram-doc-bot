@@ -9,6 +9,8 @@ on:
       - .github/workflows/container.yml
       - deploy/render/**
       - render.yaml
+      - scripts/smoke_free_host.py
+      - src/docbot/**
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,5 +27,5 @@ jobs:
       - name: Check free-host runtime
         run: |
           docker run --rm --entrypoint python docbot-free:ci -c "import os; import shutil; import docbot.bot; import docbot.webhook; assert os.getuid() == 101; assert shutil.which('redis-server'); assert shutil.which('supervisord'); print('Free-host runtime verified')"
-      - name: Exercise full free-host flow at 512 MB and half a CPU
+      - name: Exercise full free-host flow at 512 MB and one tenth of a CPU
         run: python scripts/smoke_free_host.py
