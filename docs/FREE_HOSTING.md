@@ -54,8 +54,9 @@ subsequent jobs, without a separate scheduler process.
 
 ## Deploy without running Docker on your PC
 
-1. Create a **free Render account** and connect the private GitHub repository
-   `Yeabfikre/telegram-doc-bot`. Render needs permission to read this repository.
+1. Create a **free Render account** and select the GitHub repository
+   `Yeabfikre/telegram-doc-bot`. This repository is public. Private repositories
+   require a Git deployment credential with permission to read them.
 2. Choose **New → Blueprint**, select the repository, and review `render.yaml`.
    It must show exactly **one Free web service**, with no paid add-ons.
 3. Enter `BOT_TOKEN` as a Render secret. Keep it out of Git and chat. The blueprint
@@ -71,6 +72,7 @@ On startup, the app registers `/telegram/webhook` with a separate secret header.
 It leaves that webhook registered on shutdown so Telegram can retry after sleep.
 Menus from before a restart can expire; send the file again if needed.
 
-Source code stays in the private GitHub repository and in Render's build environment.
+Source code follows the GitHub repository's visibility and is public for this project.
+Credentials stay in Render environment variables and the ignored local `.env` file.
 Files are processed on Render, and Telegram retains its own copies. Public health
 routes display status only. Nothing in this profile publishes your documents.

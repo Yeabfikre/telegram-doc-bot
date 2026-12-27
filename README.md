@@ -5,6 +5,9 @@ zero hosting spend, use the [free managed hosting profile](docs/FREE_HOSTING.md)
 It has sleep, memory, file-size and tool limits. The Docker instructions below
 describe the full profile, which requires a host to remain running.
 
+The bot is hosted at https://t.me/Best_File_Converterbot. See the
+[deployment record](docs/DEPLOYMENT.md) for its service URL and verification details.
+
 Forward a file, choose an output, receive your converted document. Built with
 aiogram, Celery, Redis and dedicated conversion engines. Private-chat bot with
 inline format menus, photo albums, a merge queue and one editable progress message.
